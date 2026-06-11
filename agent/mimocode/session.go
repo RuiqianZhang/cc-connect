@@ -292,7 +292,7 @@ func (ms *mimoSession) handleToolUse(part map[string]any) {
 	// MiMo Code tool_use event structure:
 	// part.tool = tool name (e.g. "bash", "write")
 	// part.callID = unique call ID
-	// part.state.status = "completed" | "pending"
+	// part.state.status = "completed" | "pending" | "error" | "denied"
 	// part.state.input = tool input params (map)
 	// part.state.output = tool output (string, when completed)
 	// part.state.title = human-readable title
@@ -330,8 +330,8 @@ func (ms *mimoSession) handleToolUse(part map[string]any) {
 		return
 	}
 
-	// If tool completed, also emit tool result
 	if status == "completed" && output != "" {
+		// Emit tool result for completed tool calls
 		evt := core.Event{
 			Type:     core.EventToolResult,
 			ToolName: callID,
@@ -339,6 +339,25 @@ func (ms *mimoSession) handleToolUse(part map[string]any) {
 		}
 		select {
 		case ms.events <- evt:
+		case <-ms.ctx.Done():
+			return
+		}
+	} else if status == "error" || status == "denied" {
+		// When a tool call is rejected (e.g. permission denied in default mode)
+		// or fails, surface the error reason as EventText so the engine has
+		// something meaningful to deliver rather than "(空响应)".
+		errMsg, _ := state["error"].(string)
+		if errMsg == "" {
+			errMsg, _ = state["message"].(string)
+		}
+		if errMsg == "" {
+			errMsg = fmt.Sprintf("tool %q %s", toolName, status)
+		}
+		slog.Info("mimoSession: tool call failed, surfacing error as text",
+			"tool", toolName, "status", status, "error", errMsg)
+		errEvt := core.Event{Type: core.EventText, Content: errMsg}
+		select {
+		case ms.events <- errEvt:
 		case <-ms.ctx.Done():
 			return
 		}
