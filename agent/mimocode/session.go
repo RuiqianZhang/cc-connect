@@ -237,13 +237,15 @@ func (ms *mimoSession) readLoop(ctx context.Context, cmd *exec.Cmd, stdout io.Re
 	}
 }
 
-// MiMo Code --format json event types:
+// MiMo Code --format json event types (verified from actual output):
 //
-//	step_start  — sessionID, part (id, messageID, type)
+//	step_start  — sessionID, part (id, messageID, type="step-start")
 //	text        — sessionID, part (type="text", text)
-//	tool_use    — sessionID, part (type="tool-use", name, input)
-//	tool_result — sessionID, part (type="tool-result", toolUseID, output)
+//	tool_use    — sessionID, part (type="tool", tool, callID, state)
 //	step_finish — sessionID, part (type="step-finish", reason, tokens, cost)
+//
+// NOTE: tool_use events contain BOTH the call AND result in part.state.
+// There is NO separate tool_result event type.
 func (ms *mimoSession) handleEvent(raw map[string]any) {
 	eventType, _ := raw["type"].(string)
 	part, _ := raw["part"].(map[string]any)
@@ -253,13 +255,11 @@ func (ms *mimoSession) handleEvent(raw map[string]any) {
 
 	switch eventType {
 	case "step_start":
-		ms.handleStepStart(raw, part)
+		ms.handleStepStart(raw)
 	case "text":
 		ms.handleText(part)
 	case "tool_use":
 		ms.handleToolUse(part)
-	case "tool_result":
-		ms.handleToolResult(part)
 	case "step_finish":
 		ms.handleStepFinish(raw, part)
 	default:
@@ -267,7 +267,7 @@ func (ms *mimoSession) handleEvent(raw map[string]any) {
 	}
 }
 
-func (ms *mimoSession) handleStepStart(raw map[string]any, part map[string]any) {
+func (ms *mimoSession) handleStepStart(raw map[string]any) {
 	sid, _ := raw["sessionID"].(string)
 	if sid != "" {
 		ms.chatID.Store(sid)
@@ -289,31 +289,59 @@ func (ms *mimoSession) handleText(part map[string]any) {
 }
 
 func (ms *mimoSession) handleToolUse(part map[string]any) {
-	toolName, _ := part["name"].(string)
-	input, _ := part["input"].(string)
-	if input == "" {
-		// Try to format from map
-		if inputMap, ok := part["input"].(map[string]any); ok {
-			j, _ := json.Marshal(inputMap)
-			input = string(j)
+	// MiMo Code tool_use event structure:
+	// part.tool = tool name (e.g. "bash", "write")
+	// part.callID = unique call ID
+	// part.state.status = "completed" | "pending"
+	// part.state.input = tool input params (map)
+	// part.state.output = tool output (string, when completed)
+	// part.state.title = human-readable title
+	toolName, _ := part["tool"].(string)
+	callID, _ := part["callID"].(string)
+	state, _ := part["state"].(map[string]any)
+	if state == nil {
+		return
+	}
+
+	status, _ := state["status"].(string)
+	title, _ := state["title"].(string)
+	inputMap, _ := state["input"].(map[string]any)
+	output, _ := state["output"].(string)
+
+	// Format tool input for display
+	input := formatToolInput(toolName, inputMap)
+
+	slog.Debug("mimoSession: tool_use", "tool", toolName, "callID", callID, "status", status)
+
+	// Emit tool use event
+	evt := core.Event{
+		Type:     core.EventToolUse,
+		ToolName: toolName,
+		ToolInput: func() string {
+			if title != "" {
+				return title
+			}
+			return truncate(input, 500)
+		}(),
+	}
+	select {
+	case ms.events <- evt:
+	case <-ms.ctx.Done():
+		return
+	}
+
+	// If tool completed, also emit tool result
+	if status == "completed" && output != "" {
+		evt := core.Event{
+			Type:     core.EventToolResult,
+			ToolName: callID,
+			Content:  truncate(output, 500),
 		}
-	}
-
-	evt := core.Event{Type: core.EventToolUse, ToolName: toolName, ToolInput: truncate(input, 500)}
-	select {
-	case ms.events <- evt:
-	case <-ms.ctx.Done():
-	}
-}
-
-func (ms *mimoSession) handleToolResult(part map[string]any) {
-	output, _ := part["output"].(string)
-	toolUseID, _ := part["toolUseID"].(string)
-
-	evt := core.Event{Type: core.EventToolResult, ToolName: toolUseID, Content: truncate(output, 500)}
-	select {
-	case ms.events <- evt:
-	case <-ms.ctx.Done():
+		select {
+		case ms.events <- evt:
+		case <-ms.ctx.Done():
+			return
+		}
 	}
 }
 
@@ -329,6 +357,41 @@ func (ms *mimoSession) handleStepFinish(raw map[string]any, part map[string]any)
 	case ms.events <- evt:
 	case <-ms.ctx.Done():
 	}
+}
+
+// formatToolInput extracts a human-readable summary from tool input params.
+func formatToolInput(toolName string, input map[string]any) string {
+	if input == nil {
+		return ""
+	}
+
+	switch toolName {
+	case "bash":
+		if cmd, ok := input["command"].(string); ok {
+			return cmd
+		}
+	case "write":
+		if fp, ok := input["filePath"].(string); ok {
+			return fp
+		}
+	case "read":
+		if fp, ok := input["filePath"].(string); ok {
+			return fp
+		}
+	}
+
+	// Fallback: format as key: value pairs
+	var parts []string
+	for k, v := range input {
+		switch val := v.(type) {
+		case string:
+			parts = append(parts, k+": "+val)
+		default:
+			j, _ := json.Marshal(val)
+			parts = append(parts, k+": "+string(j))
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 func (ms *mimoSession) RespondPermission(_ string, _ core.PermissionResult) error {
