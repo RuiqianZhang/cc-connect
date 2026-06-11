@@ -342,6 +342,16 @@ func (ms *mimoSession) handleToolUse(part map[string]any) {
 		case <-ms.ctx.Done():
 			return
 		}
+
+		// Also emit as EventText so the engine accumulates it into textParts.
+		// Without this, if MiMo Code only runs tools (no assistant text),
+		// the engine sees empty textParts at EventResult and shows "(空响应)".
+		textEvt := core.Event{Type: core.EventText, Content: truncate(output, 500)}
+		select {
+		case ms.events <- textEvt:
+		case <-ms.ctx.Done():
+			return
+		}
 	} else if status == "error" || status == "denied" {
 		// When a tool call is rejected (e.g. permission denied in default mode)
 		// or fails, surface the error reason as EventText so the engine has
