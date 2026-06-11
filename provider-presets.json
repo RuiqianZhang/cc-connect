@@ -545,6 +545,28 @@
           "codex_config": { "wire_api": "responses" }
         }
       }
+    },
+    {
+      "name": "xiaomi",
+      "display_name": "Xiaomi MiMo",
+      "invite_url": "https://platform.xiaomimimo.com",
+      "description": "Xiaomi MiMo — MiMo V2.5 Pro & MiMo Auto models. Free tier available for MiMo Code.",
+      "description_zh": "小米 MiMo — MiMo V2.5 Pro 与 MiMo Auto 模型。MiMo Code 提供免费额度。",
+      "features": ["MiMo V2.5 Pro", "MiMo Auto", "Free Tier", "Multimodal"],
+      "tier": 1,
+      "website": "https://mimo.xiaomi.com",
+      "agents": {
+        "mimocode": {
+          "base_url": "https://api.xiaomimimo.com/v1",
+          "model": "mimo/mimo-auto",
+          "models": ["mimo/mimo-auto", "mimo/mimo-v2.5-pro", "mimo/mimo-v2.5"]
+        },
+        "claudecode": {
+          "base_url": "https://api.xiaomimimo.com/anthropic",
+          "model": "mimo/mimo-auto",
+          "models": ["mimo/mimo-auto", "mimo/mimo-v2.5-pro"]
+        }
+      }
     }
   ]
 }

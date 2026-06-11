@@ -40,6 +40,46 @@
 </p>
 
 
+## 🆕 MiMo Code 支持
+
+本 fork 新增了对 **[Xiaomi MiMo Code](https://mimo.xiaomi.com/mimocode)** 的支持，可通过飞书/钉钉/Telegram 等平台与 MiMo 大模型交互。
+
+### 快速配置
+
+```toml
+[[projects]]
+name = "mimo-project"
+
+[projects.agent]
+type = "mimocode"
+
+[projects.agent.options]
+work_dir = "/path/to/your/project"
+model = "mimo/mimo-auto"          # 或 mimo/mimo-v2.5-pro
+mode = "default"                  # "default" | "yolo"
+```
+
+### 支持的功能
+
+- ✅ 通过 `mimo run --format json` 非交互式执行
+- ✅ 会话持久化（`--session` 恢复）
+- ✅ Provider 切换（多模型支持）
+- ✅ 权限模式切换（default / yolo）
+- ✅ 项目级/全局级记忆文件（`AGENTS.md`）
+- ✅ 小米 MiMo Provider 预设
+
+### 安装 MiMo Code
+
+```bash
+curl -fsSL https://mimo.xiaomi.com/install | bash
+```
+
+### 使用 Provider 预设
+
+cc-connect 内置了小米 MiMo 的 provider 预设，在 Web UI 的 Provider 管理中选择 **Xiaomi MiMo** 即可自动配置。
+
+---
+
 ## ❤️ 赞助
 
 > 想在这里展示？联系：chg80333@gmail.com | 微信：mongorz
